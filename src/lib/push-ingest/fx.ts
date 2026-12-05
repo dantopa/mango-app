@@ -120,6 +120,11 @@ async function fetchRate(
 const RATE_TTL_MS = 30 * 60 * 1000;
 const rateCache = new Map<string, { rate: number; expiresAt: number }>();
 
+/** Tests only: forget cached rates. */
+export function resetRateCache(): void {
+  rateCache.clear();
+}
+
 /**
  * Resolve rate for a native currency to USD.
  * If USD or USDT, return rate=1 without network call.
@@ -151,4 +156,51 @@ export async function resolveRate(nativeCurrency: string): Promise<FxResult> {
  */
 export function calculateUsd(amountNative: number, rate: number): number {
   return Math.round(amountNative * rate * 10000) / 10000;
+}
+
+/**
+ * "458.48 UYU (€10.34)" / "450.00 UYU ($11.03)": the reference value a card
+ * network prints next to a foreign amount. Only accepted right after an amount
+ * and its ISO code, so a stray "($5)" elsewhere in the text is not taken.
+ */
+const RE_REFERENCE = /[0-9][0-9.,]*\s+[A-Z]{3}\s*\((\$|€)\s?([0-9][0-9.,]*)\)/;
+
+export function extractReference(text: string): { currency: "USD" | "EUR"; amount: number } | null {
+  const match = text.match(RE_REFERENCE);
+  if (!match) return null;
+  const currency = match[1] === "$" ? "USD" : "EUR";
+  // Two decimals in this format ("€10.34", "$1,410.97"): a comma is a thousands separator.
+  const amount = Number(match[2].replace(/,/g, ""));
+  return Number.isFinite(amount) && amount > 0 ? { currency, amount } : null;
+}
+
+/**
+ * The rate to freeze into a transaction, using what the notification itself says
+ * before asking an API:
+ *
+ * - USD/USDT: 1.
+ * - A "$" reference is the USD value the network charged: rate = Y / X.
+ * - Otherwise the native currency's rate (the same source every other
+ *   notification uses), and if that fails, a "€" reference converted through
+ *   EUR→USD: rate = Y × EUR/USD / X.
+ */
+export async function resolveTxRate(tx: {
+  native_currency: string;
+  amount_native: number;
+  reference?: { currency: "USD" | "EUR"; amount: number } | null;
+}): Promise<FxResult> {
+  const native = tx.native_currency.toUpperCase();
+  if (native === "USD" || native === "USDT") return { ok: true, rate: 1 };
+
+  const amount = Math.abs(tx.amount_native);
+  const ref = tx.reference;
+  if (ref && amount > 0 && ref.currency === "USD") {
+    return { ok: true, rate: ref.amount / amount };
+  }
+
+  const direct = await resolveRate(native);
+  if (direct.ok || !ref || amount === 0 || ref.currency !== "EUR") return direct;
+
+  const eur = await resolveRate("EUR");
+  return eur.ok ? { ok: true, rate: (ref.amount * eur.rate) / amount } : direct;
 }

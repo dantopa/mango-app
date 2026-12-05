@@ -30,6 +30,13 @@ export type ParsedTransaction = {
    * cancela un gasto (`is_payment = true`) en vez de ser un ingreso.
    */
   is_income?: boolean;
+  /**
+   * The value the card network reported next to a foreign amount: Nexo writes
+   * "Paid 458.48 UYU (€10.34)" or "Paid 450.00 UYU ($11.03)". "$" there is
+   * always USD, so it fixes amount_usd outright; "€" is a fallback when the
+   * native currency has no rate. See resolveTxRate.
+   */
+  reference?: { currency: "USD" | "EUR"; amount: number };
 };
 
 /**

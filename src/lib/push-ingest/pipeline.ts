@@ -1,7 +1,7 @@
 import type { PushPayload, PipelineResult, IngestMode, ParseResult } from "./types";
 import { computeDedupKey, isDuplicate } from "./dedup";
 import { getParser } from "./parser-registry";
-import { resolveRate, calculateUsd } from "./fx";
+import { resolveTxRate, calculateUsd } from "./fx";
 import { categorize } from "./categorizer";
 import { categorizeWithAi } from "./ai-categorizer";
 import { classifyTransaction } from "./classifier";
@@ -356,7 +356,8 @@ export async function executePipeline(
   }
 
   // 9. FX conversion (before dedup so amount_usd is available for cross-currency matching)
-  const fxResult = await resolveRate(resolved.native_currency);
+  // The notification's own reference value ("Paid 450 UYU ($11.03)") wins over an API rate.
+  const fxResult = await resolveTxRate(resolved);
   if (!fxResult.ok) {
     await patchIngestLog(supabase, dedupKey, { status: "fx_pending" });
     return { status: "fx_pending", dedup_key: dedupKey };

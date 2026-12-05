@@ -20,6 +20,8 @@ const ZERO_DECIMAL_CURRENCIES = new Set(["COP", "CLP", "PYG", "JPY", "KRW", "VND
 /** Currency codes the ingest accepts. Anything else is a red flag, not a currency. */
 export const KNOWN_CURRENCIES = new Set([
   "USD", "USDT", "COP", "ARS", "EUR", "BRL", "MXN", "CLP", "PEN", "UYU", "GBP",
+  // Card charges abroad arrive in the local currency ("Paid 415.36 DOP (€6.29)").
+  "DOP", "PYG", "BOB", "CRC", "GTQ", "PAB", "CAD", "CHF", "JPY", "AUD",
 ]);
 
 /** Currency written as a symbol rather than an ISO code. Bare "$" is deliberately absent: ambiguous. */
