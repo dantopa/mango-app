@@ -11,10 +11,15 @@ vi.mock("./parser-registry", () => ({
   getParser: vi.fn(),
 }));
 
-vi.mock("./fx", () => ({
-  resolveRate: vi.fn(() => ({ ok: true, rate: 0.00024 })),
-  calculateUsd: vi.fn((amount: number, rate: number) => amount * rate),
-}));
+vi.mock("./fx", () => {
+  const resolveRate = vi.fn<(currency: string) => { ok: boolean; rate: number }>(() => ({ ok: true, rate: 0.00024 }));
+  return {
+    resolveRate,
+    // The pipeline asks resolveTxRate; it defers to the mocked resolveRate here.
+    resolveTxRate: vi.fn((tx: { native_currency: string }) => resolveRate(tx.native_currency)),
+    calculateUsd: vi.fn((amount: number, rate: number) => amount * rate),
+  };
+});
 
 vi.mock("./categorizer", () => ({
   categorize: vi.fn(() => ({ matched: true, category_id: "cat-123" })),

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ParseResult, ParsedTransaction, PushPayload } from "../types";
 import { extractCardLast4, type AccountCandidate } from "../account-resolver";
 import { resolveTxDate } from "../dates";
+import { extractReference } from "../fx";
 import { isKnownCurrency, parseAmount } from "../money";
 import { PACKAGE_WHITELIST } from "../package-whitelist";
 import { getSupabaseAdmin } from "../supabase-admin";
@@ -181,7 +182,16 @@ export function applyTemplate(template: ParserTemplate, payload: PushPayload): T
   const amountRaw = match.groups?.amount ?? (template.amount_group !== null ? match[template.amount_group] : undefined);
   if (amountRaw === undefined) return { kind: "no_match" };
 
-  const amount = parseAmount(amountRaw, template.currency);
+  // A captured currency beats the template's fixed one: "Paid 458.48 UYU (€10.34)"
+  // and "Paid 14.00 USD (€12.58)" share one template, and pinning it to the
+  // currency of the notification it was learned from stored UYU as USD.
+  // An unknown captured code is a no-match, not a reason to fall back to the
+  // template's currency: that fallback is exactly how UYU became USD.
+  const capturedCurrency = match.groups?.currency?.toUpperCase();
+  if (capturedCurrency !== undefined && !isKnownCurrency(capturedCurrency)) return { kind: "no_match" };
+  const currency = capturedCurrency ?? template.currency;
+
+  const amount = parseAmount(amountRaw, currency);
   if (amount === null || amount === 0) return { kind: "no_match" };
 
   const merchantRaw =
@@ -192,14 +202,21 @@ export function applyTemplate(template: ParserTemplate, payload: PushPayload): T
     tx: {
       // A refund reduces spending, so it is always stored negative.
       amount_native: template.outcome === "refund" ? -Math.abs(amount) : Math.abs(amount),
-      native_currency: template.currency,
+      native_currency: currency,
       merchant: merchantRaw?.trim() ?? null,
       tx_date: resolveTxDate(payload.timestamp),
       description_raw: `${payload.title}: ${payload.text}`,
       account_name: template.account_name,
       card_last4: match.groups?.card ?? extractCardLast4(payload.text),
+      ...referenceOf(payload.text),
     },
   };
+}
+
+/** Spread into a parsed transaction: the reference value, when the text has one. */
+function referenceOf(text: string): { reference?: { currency: "USD" | "EUR"; amount: number } } {
+  const reference = extractReference(text);
+  return reference ? { reference } : {};
 }
 
 /**

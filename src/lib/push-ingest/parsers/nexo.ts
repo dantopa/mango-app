@@ -1,5 +1,6 @@
 import type { ParseResult, ParserFn, PushPayload } from "../types";
 import { resolveTxDate } from "../dates";
+import { extractReference } from "../fx";
 import { isKnownCurrency, parseAmount } from "../money";
 
 /**
@@ -58,6 +59,7 @@ export const nexoParser: ParserFn = (payload: PushPayload): ParseResult => {
   const amount = parseAmount(match[1], currency);
   if (amount === null || amount <= 0) return { kind: "unknown" };
 
+  const reference = extractReference(text);
   return {
     kind: "transaction",
     tx: {
@@ -67,6 +69,8 @@ export const nexoParser: ParserFn = (payload: PushPayload): ParseResult => {
       tx_date: resolveTxDate(payload.timestamp),
       description_raw: text,
       account_name: "Nexo Card",
+      // "(€X.XX)" after the amount: the fallback rate when the currency has none.
+      ...(reference ? { reference } : {}),
     },
   };
 };
